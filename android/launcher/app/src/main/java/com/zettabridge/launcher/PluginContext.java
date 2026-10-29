@@ -173,7 +173,7 @@ final class PluginContext extends ContextWrapper {
         return super.getSystemService(name);
     }
 
-    // Implicit service intents. Before Android 5 an implicit intent with no matching service
+    // Implicit service intents that no plugin service declares. Before Android 5 an implicit intent with no matching service
     // made bindService return false and startService return null; since then the framework
     // throws. Old apps bind implicitly on startup (in-app billing v1/v2 binds
     // "com.android.vending.billing.MarketBillingService.BIND"), so restore the old answer:
@@ -189,6 +189,7 @@ final class PluginContext extends ContextWrapper {
 
     @Override
     public boolean bindService(Intent service, ServiceConnection conn, int flags) {
+        if (bindPlugin(service, conn)) return true;
         if (implicit(service)) {
             refuse("bindService", service);
             return false;
@@ -198,6 +199,7 @@ final class PluginContext extends ContextWrapper {
 
     @Override
     public boolean bindService(Intent service, ServiceConnection conn, BindServiceFlags flags) {
+        if (bindPlugin(service, conn)) return true;
         if (implicit(service)) {
             refuse("bindService", service);
             return false;
@@ -207,6 +209,7 @@ final class PluginContext extends ContextWrapper {
 
     @Override
     public boolean bindServiceAsUser(Intent service, ServiceConnection conn, int flags, UserHandle user) {
+        if (bindPlugin(service, conn)) return true;
         if (implicit(service)) {
             refuse("bindServiceAsUser", service);
             return false;
@@ -216,6 +219,8 @@ final class PluginContext extends ContextWrapper {
 
     @Override
     public ComponentName startService(Intent service) {
+        String cls = plugin.serviceHost(this).resolve(service);
+        if (cls != null) return plugin.serviceHost(this).start(cls, service);
         if (implicit(service)) {
             refuse("startService", service);
             return null;
@@ -225,6 +230,8 @@ final class PluginContext extends ContextWrapper {
 
     @Override
     public ComponentName startForegroundService(Intent service) {
+        String cls = plugin.serviceHost(this).resolve(service);
+        if (cls != null) return plugin.serviceHost(this).start(cls, service);
         if (implicit(service)) {
             refuse("startForegroundService", service);
             return null;
@@ -234,8 +241,26 @@ final class PluginContext extends ContextWrapper {
 
     @Override
     public boolean stopService(Intent service) {
+        String cls = plugin.serviceHost(this).resolve(service);
+        if (cls != null) {
+            plugin.serviceHost(this).stop(cls);
+            return true;
+        }
         if (implicit(service)) return false;
         return super.stopService(service);
+    }
+
+    @Override
+    public void unbindService(ServiceConnection conn) {
+        if (!plugin.serviceHost(this).unbind(conn)) super.unbindService(conn);
+    }
+
+    /** Plugin services run in-process (PluginServices). */
+    private boolean bindPlugin(Intent service, ServiceConnection conn) {
+        String cls = plugin.serviceHost(this).resolve(service);
+        if (cls == null) return false;
+        plugin.serviceHost(this).bind(cls, service, conn);
+        return true;
     }
 
     // Storage: each plugin gets filesDir/plugins/<package>/data and its own external subdirectory.

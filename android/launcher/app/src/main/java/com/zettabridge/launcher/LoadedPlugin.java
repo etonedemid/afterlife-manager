@@ -44,6 +44,7 @@ final class LoadedPlugin {
     final List<ContentProvider> providers = new ArrayList<>();
     Application application;
     private android.accounts.AccountManager accountManager;
+    private PluginServices serviceHost;
 
     private LoadedPlugin(PluginRecord record, ApplicationInfo appInfo, Resources resources, ClassLoader classLoader) {
         this.record = record;
@@ -61,6 +62,11 @@ final class LoadedPlugin {
                     (android.accounts.AccountManager) context.realSystemService(Context.ACCOUNT_SERVICE));
         }
         return accountManager;
+    }
+
+    synchronized PluginServices serviceHost(Context context) {
+        if (serviceHost == null) serviceHost = new PluginServices(this, context.getPackageName());
+        return serviceHost;
     }
 
     Bitmap icon() {
