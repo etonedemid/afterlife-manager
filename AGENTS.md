@@ -1860,3 +1860,279 @@ Report lines that localize this area: `jni-input-attach` (ident, looper, owner a
 reproducible one: whichever control is pressed first keeps working, and the other one ends the
 process - the shape of something initialized once, for one path only. The abort message in the
 native dump is the next piece of evidence; the report does not carry it.
+
+## 2026-11-16: issue 21 asset length
+
+Fetched origin/main: it has two README-only web commits beyond d6066b9; this branch has seven
+additional local runtime commits and has not merged those README changes. Preserve the dirty
+Dynarmic submodule and untracked device logs. GitHub issue 21 reports Angry Birds Classic aborting
+after six unimplemented AAsset_getLength64 calls. HostAssets now implements that call with the
+arm32 r0/r1 64-bit result, and AndroidAssetBackend obtains the full 64-bit length. The host test
+checks a valid result and a closed handle. Host suite 54/54 and Android native link pass. This
+addresses the reported missing call, but the game has not yet been tested with the fix; do not
+claim the abort is resolved without a device run. Rebuild the release APK and test issue 21.
+
+## 2026-11-20: Fix the input queue stack argument
+
+Thomas Was Alone now reports no guest exit but still hangs. The device report had 193,475
+looper ident returns, 2,125 swaps and no native input dequeue line. The attach dispatcher
+read the fifth AInputQueue_attachLooper argument from r4. The guest stub does not shuffle
+registers, so AAPCS32 places that argument at [sp]. Read the word from guest memory and
+preserve it for the real looper and for the readiness probe. The test failed with distinct
+values in r4 and [sp] before the fix. The full host suite passes (54/54).
+
+The signed release APK in the launcher release output directory contains the verified native
+artifacts. SHA-256: 9ec542b392e42ac2ae4e80c4b882b33a7de07938f0cc3a8f0f01f320f4b01880.
+Repeat the same inputs in Thomas. If it still hangs, compare jni-input-queue and looper-polls.
+Issue 24's missing ANativeActivity_onCreate export is present in the APK. Jelly Jump gameplay
+was not tested. Issue 21's full game startup still needs a device run.
+
+### Jelly Jump 1.4 startup
+
+The user tested the signed build above. Jelly Jump shows a black screen with no proxy loads.
+Issue 24 was reopened to track startup. The supplied APK declares UnityPlayerProxyActivity and
+UnityPlayerNativeActivity as singleTask. The proxy's onCreate explicitly starts the native
+activity. Both intents previously used the same host component, so Android could reuse the
+proxy activity for the second launch. Give distinct singleTask guest components separate
+manifest slots. The four slots retain their assignments for the lifetime of the guest process.
+Further components fall back to standard launch mode and emit a warning.
+Launcher contracts and the release build pass. The packaged manifest declares all four slots.
+The next device run should reach the native activity and record the first proxy load.
+
+### Thomas input diagnostics
+
+The stack-argument fix did not resolve the hang on device. The new run reported 1,023
+swaps, 197 ident results, no input dequeue line and no guest exit. The looper report now
+splits platform-ident from queue-probe-ident. jni-input-get-empty records the first failed
+dequeue status when the guest calls getEvent but receives no event.
+
+Host tests 54/54, launcher contracts, Android link and signed APK verification pass.
+The combined test APK is android/launcher/app/build/outputs/apk/release/app-release.apk.
+SHA-256: a0dfcac2a2b5854d9aa66d262cbb5a5ce01cef86b68ac788755b2bc33b5e8cee.
+Await device runs for Jelly Jump startup and Thomas input. GitHub v0.1.0 still points at
+the September stable APK.
+
+### Jelly Jump accepted and prerelease published
+
+The user confirmed Jelly Jump 1.4 works on device. Issue 24 is closed. The confirmed
+APK from e6279b2 is published as v0.1.1-test.1. GitHub's reported asset digest matches
+the local APK digest above. v0.1.0 remains the stable release.
+
+Thomas still hangs after 758 swaps. Of 100,736 ident results, 100,442 came from the
+platform looper and 294 came from the readiness probe. No successful or empty dequeue
+was reported. The next diagnostic build records the first platform ident's fd, event
+bits and data word, and the matching registration data in jni-input-attach. Compare
+those lines in the next device run. Host 54/54, Android link and APK signature pass.
+Diagnostic APK SHA-256: 94b95c0a322bbc6c65d969cd558132b35c90eea5e9f5bca4b3eab77a6a444135.
+
+### Keep input queue registrations for all loopers
+
+Thomas froze on an intro tap after 18 swaps with audio still playing and 93,122
+platform ident results. Another run reached gameplay and 763 swaps with one platform
+ident. Both first platform results matched the latest attach ident and data, but came
+from a different guest tid. AOSP InputQueue keeps one registration per real looper.
+The bridge used to overwrite its probe registration on every attach, while Android
+retained the old registration. The bridge now keeps each looper's registration and
+clears all of them on queue detach or destruction. A two-looper probe regression
+failed before and passes after the change.
+
+Host suite 54/54, Android link and signed launcher build pass. Repeat intro taps and
+gameplay on device to determine whether the freeze remains.
+APK SHA-256: 8da8a2b7189d31acb63ff600974078fe2daf76095f0cd0b4836bbfb55c9fe589.
+
+Public README files and stable release notes describe compatibility by capability.
+Keep individual game results in issues, device test notes, or prerelease notes when needed.
+
+### Gameplay input readiness
+
+The multi-looper registration build got through the intro but froze in gameplay after
+about 15 seconds. The report counted 324,480 platform ident results and 347 queue
+probe results with no native dequeue recorded. The existing readiness latch was only
+used by the probe. Apply the same latch when a platform ident uniquely matches an input
+registration on the polling looper. The guest gets a wake for duplicate readiness
+until it dequeues an event. Nonmatching or ambiguous results keep their original behavior.
+The host test covers direct and probe deduplication and dequeue rearming. Host 54/54.
+A device retest still needs to establish whether the freeze is fixed.
+
+### Plugin resource names qualified by the launcher context
+
+Portal v79's Java downloader calls getIdentifier("raw/license", "raw", getPackageName()).
+The APK contains the resource under its own package. The plugin Context returns the host
+package name for Android identity checks, so this lookup returned zero and openRawResource
+threw. Plugin resources now retry unqualified names in the plugin package when a lookup
+using the host package fails. Both base and derived contexts use the fallback.
+The signed launcher APK includes both fixes. SHA-256:
+79789fab5ef757f4ccd7953fd0e6e15de99a2fef640038f651c6be79bc29bdb7.
+Portal needs a device retest of the downloader. The license logic still runs in the guest.
+
+### Follow-up device results
+
+Portal passed the resource lookup. Its downloader now reaches PendingIntent.getActivity and
+passes FLAG_UPDATE_CURRENT alone. Android requires an explicit mutability flag because the
+launcher targets API 35. The check runs in framework Java before the system service boundary.
+Fixing this needs a guest call-site adapter that supplies the correct mutability flag.
+
+Thomas still froze after 457 swaps. It dequeued and finished all 299 native input events.
+There were only 39 direct platform ident results and 176 probe results. The previous
+readiness flood is gone in this capture. The new native-pending report line lists Java-to-guest
+calls that have entered but not returned. Read it after the freeze to distinguish a blocked
+native call from Java ceasing to schedule renders. The JNI bridge integration test checks
+the counter inside and after a real guest call. Host 54/54 and signed release build pass.
+APK SHA-256: 17d395c98409736556712864b3f4b7a19c01d4455c9f53c629008c3758eafca4.
+
+### Test artifacts for the render hang and the PendingIntent exception
+
+Thomas reached gameplay and completed a level. The post-resume report had 2,666 swaps
+and one nativeRender and one fmodProcess in flight. Take the next report while the
+game is frozen in the foreground, then take a separate report after background/resume.
+The watchdog now ranks recently blocked calls above idle threads, includes guest PC/LR,
+and updates watch-latest after its six initial notes. NativeActivity reports callback
+entry and return separately. EGL records the results of window-surface creation,
+surface destruction and MakeCurrent. Host suite 54/54 and signed Android build pass.
+Launcher SHA-256: 2cee6f3796a68b39a1941dbcc2dd40b8ef9f2f88429b6350597d244bad972e63.
+
+The user-supplied Portal APK has a local test copy at
+build/compat-tests/Portal-79-pending-intent-test.apk. The disassembled downloader class
+differs only in the PendingIntent flags (0x08000000 to 0x0c000000). Its manifest,
+resource table and native libraries are byte-identical to the original. The copy uses
+a local test signature. No game APK is staged or published. Import the copy in ZettaBridge
+to test the downloader. SHA-256: ed0a4552081c765b45f533ec9617403ba75d5daa939cf157b7d50b1e40529812.
+There was no connected Android device available for either test.
+
+### Reserve watchdog space and follow the actual render thread
+
+The next Thomas report contained six thread census chunks, a platform summary, and
+watch-1. Those eight keys filled the report's watchdog budget before watch-latest
+could be added. The report now has room for the census and all hang samples. The
+guest thread that calls eglSwapBuffers also gets a separate watch-render entry with
+its last syscall or host call, PC, LR and time unchanged. The regression test fills
+the report with census entries and checks both the rolling and the render sample.
+
+Portal again reported the same PendingIntent call-site exception. The patched APK's
+decoded call site contains 0x0c000000. The device stack does not identify which
+guest APK was loaded. The verified test copy is now in
+/sdcard/Download/Portal-79-pending-intent-test.apk. Reimport that exact file and
+verify the launcher reports a successful import before retrying. Its digest matches
+the local test copy above.
+
+Host suite 54/54 and signed launcher build pass. Launcher SHA-256:
+e0771abc64ce60272d66cc60cf71318e56d2fecf0cba1b6fc6198d86e2a59bcb.
+
+### Import local OBB expansion files
+
+The patched Portal build passed PendingIntent. Its downloader did not connect to
+its service, and Pause dereferenced a null service. The launcher now imports a
+selected main, patch or extras OBB into the selected plugin's getObbDir, preserving
+the filename and publishing the copy atomically. Launcher contracts cover copying
+and rejecting foreign or unsafe filenames. The Portal test copy in Download
+(Portal-79-obb-test.apk) now reads the same directory and uses the guest package
+in standard expansion filenames. Portal's existing detection requires both main
+and patch files. Neither game data nor the modified APK is tracked or published.
+On device, import the test APK, then import each original expansion file once.
+
+### Distinguish the Unity render thread from its parked carrier
+
+The next Thomas report showed 1,441 swaps and nativeRender and fmodProcess in
+flight. The old watch-render entry showed a nanosleep loop from the carrier:
+the borrowed guest thread and the parked carrier share a guest TID but execute
+on different host threads. Key watchdog activity and render selection by Linux
+host TID so watch-render matches UnityMain in the thread census. Signal routing
+still uses guest TIDs. This is a diagnostic change. Capture watch-render and
+native-pending while the game is frozen in the foreground, before pausing it.
+
+Host suite 54/54, launcher contracts, Android release build, and both APK
+signature checks pass. Device verification of OBB import and the watchdog fix
+is pending. The Portal download service and its Pause crash remain open.
+
+Launcher SHA-256: 2667744ad1744be65491b82084db053c4ce4fe28d08dda268cb8110e938aa1b1.
+Portal cache test SHA-256: a71fd602c7710841192832cc4c39441923b07945775d7ee8eb7d96ceebaebef3.
+
+### Interrupt blocking syscalls on the borrowing host thread
+
+The device confirmed that watch-render now points at UnityMain. Its nanosleep
+return addresses in successive reports match the call at libmono.so offset
+0x2e09e8 in the collector's semaphore wait loop. The report also shows onPause
+and EGL surface destruction, so it cannot establish the order of the original
+foreground freeze and window teardown.
+
+GuestThread::interrupt was sending the reserved host wake signal to the guest
+TID. For a borrower, that TID identifies the parked carrier, while the blocking
+syscall runs on the Java thread. The blocking section now publishes its actual
+host TID and interrupt uses it. Guest-visible signal routing still uses guest
+TIDs. The two-thread regression times out on the old code and passes with the
+fix. Host suite 54/54, five repeated library_runtime_test runs, the guest suite,
+and signed release build pass. The device still needs a gameplay and
+background/resume retest. Revisit ZIP cache import once a sample layout is known.
+
+Launcher SHA-256: 09feb9309221210d98879299bdbd5289e212505c2f6e666a5a58b295010a5ce8.
+
+### Finalizer timeout during the Unity hang
+
+On the 1afde48 APK the render thread again reached Mono's semaphore wait
+loop. The same run crashed after ART waited ten seconds for
+ReflectionHelper.nativeProxyFinalize. Both nativeRender and another JNI call
+were in flight. The report shows EGL teardown followed by onResume, so it
+does not isolate either event as the trigger.
+
+The watchdog now reports queued guest signals with the guest and host TIDs
+and distinguishes a borrower outside a guest call from one in a blocking
+syscall. The census includes FinalizerDaemon. The JNI census retains up to
+128 names so the 40 Unity registrations fit without "(other)". The library
+runtime test sends a signal from the guest service to an idle borrower,
+checks the reported TIDs and pending state, and verifies delivery on
+guest reentry. Host suite 54/54, guest suite, and signed APK verification pass.
+
+Capture native-pending, watch-pending-signals, and watch-render from the
+next failed run. A steady pending mask on an idle borrower would identify a
+signal waiting for JNI reentry. The new test establishes that this can
+happen. Device evidence is still needed to connect it to this freeze.
+
+Launcher SHA-256: bffbebd93611a08b074960fec1d6fc11941932245d3e6e8e8ae1c2e19e0b0e57.
+
+### Make guest exclusive writes atomic against ordinary stores
+
+The next device report had no queued signals at the sampled points. It still
+showed nativeRender, fmodProcess, and nativeProxyFinalize in flight. A closer
+disassembly of libmono.so shows that the loop at 0x2e09e8 backs off while
+waiting for the Boehm GC test-and-set lock. It retries an LDREX/STREX
+exchange, while the unlock path uses an ordinary STR after a barrier.
+
+The ARM exclusive-write callbacks compared and wrote in two distinct
+operations. Dynarmic's monitor serializes those callbacks with each other,
+but ordinary fastmem stores bypass it. If unlock stores zero between the
+comparison and store, the contender can replace zero with one while
+believing the lock was still held. Use relaxed host CAS for aligned
+8/16/32/64-bit writes. Guest barriers retain their ordering role.
+
+Added an ARM guest stress test with six pthreads and the same exchange and
+ordinary unlock. The baseline timed out on the third run of the committed
+test. The fix passed 30/30 runs (5,400,000 acquisitions), the full host suite
+54/54, the full guest suite, and the signed Android release build. The TWA
+gameplay and surface-resume behavior still need a device check.
+
+Launcher SHA-256: c122aa768f5670576baf2eafbc0cbd230d9dd75aa89d0682aa8db89d348ba2d8.
+
+### Prepare the 0.1.1 stable candidate
+
+The user played Thomas on the f41d10f build and reported no freeze or crash
+during that run. Background and resume on the new build are still unverified.
+Jelly Jump startup was verified earlier and issue 24 is already closed.
+
+The signed 0.1.1 candidate sets Android versionCode 2. Both published APKs
+(0.1.0 and 0.1.1-test.1) report versionCode 1 and the same signing certificate
+as the candidate. Verified the merged APK manifest, signature, and bundled
+native core. Host suite 54/54 and the guest suite pass again. The remote main
+at 24fd3be is an ancestor and can be fast-forwarded. This is a local candidate.
+
+Issue 21's AAsset_getLength64 fix is present on main. The original report
+still needs an on-device retest. Retest the GLESv1 library-load report in
+issue 31 separately from GLES 1.x rendering. Keep the JNI load reports in
+issues 32 and 35 open until the first load failure is captured on the new
+build. Issue 13 has additional OBB-path and Java compatibility work.
+
+Launcher SHA-256: a2527cbadd410fbf0d26bbaa31fb346ec15b75483a67b44877563ef9d85f6c33.
+
+The user verified updating over the previous version and returning after
+backgrounding on the 0.1.1 candidate. Bilingual stable release notes are staged
+locally at build/release-v0.1.1.md. The notes describe launcher capabilities
+and omit individual titles. The remote main and GitHub release are unchanged.
