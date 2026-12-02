@@ -56,6 +56,17 @@ int main() {
     CHECK(process.translate_path("/system/fonts/Roboto-Regular.ttf") ==
           std::string("/tmp/fonts/Roboto-Regular.ttf"));
 
+    // A directory alias also stands for the directory itself, so a guest can stat or open its
+    // expansion-file directory before the files in it. A sibling sharing the name stays put.
+    process.add_path_alias("/sdcard/Android/obb/com.example/", "/storage/emulated/0/Android/obb/host/com.example/");
+    CHECK(process.translate_path("/sdcard/Android/obb/com.example/main.7.com.example.obb") ==
+          std::string("/storage/emulated/0/Android/obb/host/com.example/main.7.com.example.obb"));
+    CHECK(process.translate_path("/sdcard/Android/obb/com.example") ==
+          std::string("/storage/emulated/0/Android/obb/host/com.example"));
+    CHECK(process.translate_path("/sdcard/Android/obb/com.example.other/main.1.com.example.other.obb") ==
+          std::string("/sdcard/Android/obb/com.example.other/main.1.com.example.other.obb"));
+    CHECK(process.translate_path("/sdcard/Android/obb") == std::string("/sdcard/Android/obb"));
+
     // Paths outside the mapped prefixes are never touched.
     CHECK(process.translate_path("/data/data/com.example/files/thing.ttf") ==
           std::string("/data/data/com.example/files/thing.ttf"));

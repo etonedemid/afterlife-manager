@@ -128,6 +128,10 @@ public:
 
     bool activate_plugin(JniBackend::Env env, const std::string& plugin_root, std::uint32_t target_sdk,
                          JniBackend::Ref class_loader, std::string& error);
+    // Redirects guest file operations under guest_prefix to host_prefix for the rest of the
+    // process, for directories only the launcher knows (where a plugin's expansion files were
+    // imported). Both must be absolute. Fails when no plugin is active.
+    bool add_path_alias(const std::string& guest_prefix, const std::string& host_prefix, std::string& error);
     ProxyLoadResult on_proxy_loaded(JniBackend::Env env, const std::string& proxy_path);
 
     // The stored failure of a proxy path (canonical or as passed), or nullopt.

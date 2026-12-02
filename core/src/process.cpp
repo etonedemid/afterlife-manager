@@ -260,12 +260,25 @@ std::string Process::translate_path(const char* guest_path) const {
         std::lock_guard<std::mutex> lock(path_aliases_mutex_);
         const std::string* best_from = nullptr;
         const std::string* best_to = nullptr;
+        bool best_is_directory = false;
         for (const auto& [from, to] : path_aliases_) {
-            if (path.substr(0, from.size()) != from) continue;
+            const std::string_view prefix(from);
+            const bool inside = path.substr(0, prefix.size()) == prefix;
+            // A directory alias ("/a/b/") also stands for the directory itself ("/a/b"): a guest
+            // stats or opens its expansion-file directory before it opens anything inside it.
+            const bool directory = !inside && prefix.size() > 1 && prefix.back() == '/' &&
+                                   path == prefix.substr(0, prefix.size() - 1);
+            if (!inside && !directory) continue;
             if (best_from == nullptr || from.size() > best_from->size()) {
                 best_from = &from;
                 best_to = &to;
+                best_is_directory = directory;
             }
+        }
+        if (best_from != nullptr && best_is_directory) {
+            std::string out = *best_to;
+            if (out.size() > 1 && out.back() == '/') out.pop_back();
+            return out;
         }
         if (best_from != nullptr) return *best_to + std::string(path.substr(best_from->size()));
     }

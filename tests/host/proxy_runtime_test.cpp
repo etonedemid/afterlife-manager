@@ -227,6 +227,10 @@ void test_bad_runtime_layout(const fs::path& base) {
     CHECK(!runtime.activate_plugin(kEnv, tree.root("com.example.a").string(), 16, kLoader, error));
     CHECK(contains(error, "linker"));
     CHECK(engine.binds == 0);
+    // The launcher's own aliases (expansion files) need an active plugin.
+    CHECK(!runtime.add_path_alias("/sdcard/Android/obb/com.example.a/", "/tmp/obb/com.example.a/", error));
+    CHECK(contains(error, "activatePlugin"));
+    CHECK(engine.aliases.empty());
     touch(tree.files / "zb/sysroot/system/bin/linker");
     CHECK(runtime.activate_plugin(kEnv, tree.root("com.example.a").string(), 16, kLoader, error));
     CHECK(engine.binds == 1 && engine.bound_loader == kLoader);
@@ -244,6 +248,17 @@ void test_bad_runtime_layout(const fs::path& base) {
         android_aliased = to.size() > 13 && to.compare(to.size() - 14, 14, "/libandroid.so") == 0;
     }
     CHECK(android_aliased);
+
+    // Once active, the launcher's aliases reach the engine; relative paths are refused.
+    const std::size_t before = engine.aliases.size();
+    CHECK(runtime.add_path_alias("/sdcard/Android/obb/com.example.a/", "/tmp/obb/com.example.a/", error));
+    CHECK(engine.aliases.size() == before + 1);
+    CHECK(engine.aliases.back().first == "/sdcard/Android/obb/com.example.a/");
+    CHECK(engine.aliases.back().second == "/tmp/obb/com.example.a/");
+    CHECK(!runtime.add_path_alias("Android/obb/com.example.a/", "/tmp/obb/com.example.a/", error));
+    CHECK(!runtime.add_path_alias("/sdcard/Android/obb/com.example.a/", "tmp/obb/", error));
+    CHECK(contains(error, "absolute"));
+    CHECK(engine.aliases.size() == before + 1);
 }
 
 void test_activation_and_loads(const Tree& tree) {

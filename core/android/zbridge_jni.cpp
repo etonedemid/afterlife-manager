@@ -124,6 +124,23 @@ JNIEXPORT void JNICALL Java_com_zettabridge_core_ZBridge_activatePlugin(JNIEnv* 
     }
 }
 
+// static native void addPathAlias(String guestPrefix, String hostPrefix)
+// Throws IllegalStateException with the reason.
+JNIEXPORT void JNICALL Java_com_zettabridge_core_ZBridge_addPathAlias(JNIEnv* env, jclass, jstring guest_prefix,
+                                                                     jstring host_prefix) {
+    const std::optional<std::string> guest = to_string(env, guest_prefix);
+    const std::optional<std::string> host = to_string(env, host_prefix);
+    if (!guest || !host) {
+        throw_new(env, "java/lang/NullPointerException", !guest ? "guestPrefix" : "hostPrefix");
+        return;
+    }
+    std::string error;
+    if (!zb::GuestJniRuntime::get(env).proxies().add_path_alias(*guest, *host, error)) {
+        zb::log("ZBridge.addPathAlias: %s", error.c_str());
+        throw_new(env, "java/lang/IllegalStateException", "ZettaBridge cannot add a path alias: " + error);
+    }
+}
+
 // static native int onProxyLoaded(String proxyPath), called by libzbproxy.so's JNI_OnLoad.
 // Returns the guest JNI version or throws UnsatisfiedLinkError with the full detail, which also
 // stays available through loadError/lastLoadError because ART replaces it.

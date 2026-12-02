@@ -152,6 +152,41 @@ public final class LauncherContractsTest {
         check("new".equals(read(new File(target, "lib/current.so"))), "reimport publishes staged files");
     }
 
+    static void testObbPathAliases() {
+        String target = "/storage/emulated/0/Android/obb/com.zettabridge.launcher/com.example.plugin";
+        java.util.Map<String, String> aliases =
+                PluginFiles.obbPathAliases("com.example.plugin", "/storage/emulated/10", target);
+        for (String guest : new String[] {"/storage/emulated/10/Android/obb/com.example.plugin/",
+                "/storage/emulated/0/Android/obb/com.example.plugin/", "/sdcard/Android/obb/com.example.plugin/",
+                "/mnt/sdcard/Android/obb/com.example.plugin/", "/storage/self/primary/Android/obb/com.example.plugin/",
+                "/Android/obb/com.example.plugin/"}) {
+            check((target + "/").equals(aliases.get(guest)), "expansion files alias " + guest);
+        }
+        check(aliases.size() == 6, "one alias per spelling");
+        // The usual root repeats a fixed spelling; a trailing slash on it changes nothing.
+        check(PluginFiles.obbPathAliases("com.example.plugin", "/storage/emulated/0/", target + "/").size() == 5,
+                "duplicate spellings collapse");
+        check(PluginFiles.obbPathAliases("com.example.plugin", null, target).size() == 5, "unknown storage root");
+        // The import directory itself is never shadowed.
+        check(PluginFiles.obbPathAliases("com.example.plugin", null, "/sdcard/Android/obb/com.example.plugin/x")
+                        .get("/sdcard/Android/obb/com.example.plugin/") == null,
+                "import directory is not aliased onto itself");
+        for (String invalid : new String[] {"../evil", "com.example/../x", "", null}) {
+            try {
+                PluginFiles.obbPathAliases(invalid, null, target);
+                throw new AssertionError("invalid package accepted: " + invalid);
+            } catch (IllegalArgumentException expected) {
+                // refused
+            }
+        }
+        try {
+            PluginFiles.obbPathAliases("com.example.plugin", null, "relative/obb");
+            throw new AssertionError("relative expansion directory accepted");
+        } catch (IllegalArgumentException expected) {
+            // refused
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         File root = Files.createTempDirectory("zb-launcher-contracts-").toFile();
         try {
@@ -173,6 +208,7 @@ public final class LauncherContractsTest {
                     check(obb.list().length == 1, "invalid expansion import leaves existing data alone");
                 }
             }
+            testObbPathAliases();
             testDirectoryPublication(root);
         } finally {
             PluginFiles.deleteRecursive(root);

@@ -12,6 +12,8 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.Enumeration;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -31,6 +33,36 @@ final class PluginFiles {
             throw new IOException("Choose an expansion file for " + packageName);
         }
         copyAtomic(in, new File(obbDir, name));
+    }
+
+    /**
+     * Every spelling a guest may use for its own expansion-file directory, each mapped to obbDir,
+     * where Import OBB puts the files. Native engines often build
+     * "/sdcard/Android/obb/&lt;package&gt;/main.&lt;version&gt;.&lt;package&gt;.obb" themselves instead
+     * of asking getObbDir; that directory belongs to no installed app, so nothing is there.
+     *
+     * @param externalStorage the device's external storage root, or null when unknown
+     * @param obbDir the absolute directory holding the plugin's imported expansion files
+     */
+    static Map<String, String> obbPathAliases(String packageName, String externalStorage, String obbDir) {
+        if (packageName == null || !packageName.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*")) {
+            throw new IllegalArgumentException("not a package name: " + packageName);
+        }
+        if (obbDir == null || !obbDir.startsWith("/")) {
+            throw new IllegalArgumentException("expansion directory is not absolute: " + obbDir);
+        }
+        String target = obbDir.endsWith("/") ? obbDir : obbDir + "/";
+        Map<String, String> aliases = new LinkedHashMap<>();
+        String[] roots = {externalStorage, "/storage/emulated/0", "/sdcard", "/mnt/sdcard", "/storage/self/primary", ""};
+        for (String root : roots) {
+            if (root == null || (!root.isEmpty() && !root.startsWith("/"))) continue;
+            String base = root.endsWith("/") ? root.substring(0, root.length() - 1) : root;
+            String guest = base + "/Android/obb/" + packageName + "/";
+            // Never shadow the import directory itself.
+            if (target.startsWith(guest)) continue;
+            aliases.put(guest, target);
+        }
+        return aliases;
     }
 
     static String selectAbi(Set<String> abis) {

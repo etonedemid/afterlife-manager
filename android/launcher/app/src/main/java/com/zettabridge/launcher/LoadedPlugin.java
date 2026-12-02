@@ -114,6 +114,7 @@ final class LoadedPlugin {
             }
             // Must precede every plugin class initialization, provider and Application callback.
             ZBridge.activatePlugin(record.dir.getCanonicalPath(), record.targetSdk, cl);
+            aliasExpansionFiles(host, record);
         }
         if (record.msaa) JavaEglMsaa.install(4);
         if (info.activities != null) {
@@ -154,6 +155,31 @@ final class LoadedPlugin {
         installProviders(p, info, ai);
         p.application.onCreate();
         return p;
+    }
+
+    /**
+     * Points the guest's own spellings of its expansion-file directory (/sdcard/Android/obb/&lt;pkg&gt;/
+     * and the like) at the directory Import OBB fills. getObbDir already answers with that
+     * directory; native engines that build the path themselves did not find their files.
+     * A failure here is logged and does not stop the launch: most games need no expansion files.
+     */
+    private static void aliasExpansionFiles(Context host, PluginRecord record) {
+        try {
+            File obbDir = PluginStore.obbDir(host, record.packageName);
+            if (obbDir == null) {
+                Log.w(TAG, "no expansion-file directory for " + record.packageName);
+                return;
+            }
+            if (!obbDir.isDirectory() && !obbDir.mkdirs()) Log.w(TAG, "cannot create " + obbDir);
+            File external = android.os.Environment.getExternalStorageDirectory();
+            Map<String, String> aliases = PluginFiles.obbPathAliases(record.packageName,
+                    external != null ? external.getAbsolutePath() : null, obbDir.getAbsolutePath());
+            for (Map.Entry<String, String> alias : aliases.entrySet()) {
+                ZBridge.addPathAlias(alias.getKey(), alias.getValue());
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "cannot redirect the expansion-file paths of " + record.packageName, e);
+        }
     }
 
     /**

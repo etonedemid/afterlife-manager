@@ -211,6 +211,22 @@ bool ProxyRuntime::activate_plugin(JniBackend::Env env, const std::string& plugi
     return true;
 }
 
+bool ProxyRuntime::add_path_alias(const std::string& guest_prefix, const std::string& host_prefix,
+                                  std::string& error) {
+    if (guest_prefix.empty() || guest_prefix[0] != '/' || host_prefix.empty() || host_prefix[0] != '/') {
+        error = "path aliases need absolute paths: '" + guest_prefix + "' -> '" + host_prefix + "'";
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!active_) {
+        error = "no plugin is active in this process; call ZBridge.activatePlugin first";
+        return false;
+    }
+    engine_.add_path_alias(guest_prefix, host_prefix);
+    log("guest JNI runtime: path alias %s -> %s", guest_prefix.c_str(), host_prefix.c_str());
+    return true;
+}
+
 ProxyLoadResult ProxyRuntime::fail_locked(const std::string& key, const std::string& library, std::string detail) {
     Entry& entry = entries_[key];
     entry.state = LoadState::Failed;

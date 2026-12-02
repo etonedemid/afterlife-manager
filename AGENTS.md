@@ -2136,3 +2136,28 @@ The user verified updating over the previous version and returning after
 backgrounding on the 0.1.1 candidate. Bilingual stable release notes are staged
 locally at build/release-v0.1.1.md. The notes describe launcher capabilities
 and omit individual titles. The remote main and GitHub release are unchanged.
+
+### Redirect guest spellings of the expansion-file directory
+
+Issue 1 (afterlife-manager): Groove Machine Mobile still did not find its OBB
+after Import OBB on 0.1.2. Import puts the files in the launcher's obb
+directory under the plugin package, which getObbDir and the native activity's
+obbPath report. Native engines often build /sdcard/Android/obb/<package>/...
+themselves instead (Reckless Racing 3 in upstream issue 13 probes several
+spellings), so they found nothing.
+
+After activatePlugin the launcher now registers path aliases from /sdcard,
+/mnt/sdcard, /storage/self/primary, /storage/emulated/0, the device's external
+storage root and a bare /Android/obb, each followed by /Android/obb/<package>/,
+to the import directory (ZBridge.addPathAlias). The aliases are per package:
+upstream's whole-tree /storage/emulated/0/Android/obb/ alias would also capture
+the launcher's own obb directory, which getObbDir returns. A directory alias
+now also matches the directory itself, so stat and opendir of
+/sdcard/Android/obb/<package> resolve. Java code that builds these paths
+itself is still not redirected.
+
+Not built or run on Linux or the device. The new launcher contract passes on
+Windows; the rest of LauncherContractsTest stops there at mapLibraryName, as
+before. The changed C++ files pass NDK clang -fsyntax-only with -Wall -Wextra.
+path_translation_test and proxy_runtime_test were extended but not run.
+Device verification with Groove Machine Mobile is pending.

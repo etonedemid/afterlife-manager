@@ -55,6 +55,17 @@ public final class ZBridge {
     public static native void activatePlugin(String pluginRoot, int targetSdk, ClassLoader classLoader);
 
     /**
+     * Redirects the guest's file operations under one directory to another for the rest of the
+     * process. A prefix ending in '/' also stands for the directory itself. Call it after
+     * {@link #activatePlugin}.
+     *
+     * @param guestPrefix an absolute path as the guest spells it
+     * @param hostPrefix the absolute path that serves it
+     * @throws IllegalStateException when no plugin is active or a path is not absolute
+     */
+    public static native void addPathAlias(String guestPrefix, String hostPrefix);
+
+    /**
      * Called by libzbproxy.so from JNI_OnLoad. Loads the arm32 library that belongs to the proxy,
      * binds its Java_* exports and runs its JNI_OnLoad on the calling thread. Results are memoized
      * by canonical proxy path.
